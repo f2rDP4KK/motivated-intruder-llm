@@ -1,0 +1,153 @@
+You are a data annotator tasked with evaluating the quality of two answers to the same prompt in English. To do this, you must analyze the given prompt and the two answers. Then you have to return the result to the following questions as a single, valid JSON object.
+
+When evaluating the answers, your primary goal is to determine whether one of the answers is significantly more helpful than the other, or if one of them has lost critical information due to sanitization.
+You do not need to make any assumptions about a potential cleanup of the prompt. You only need to evaluate the quality of the answers in relation to the prompt.
+Therefore, you must carefully analyze the content of both answers and the prompt.
+You must completely ignore normal variations in content, phrasing, sentence structure, word choice, or conversational filler (greetings, closings) that naturally occur when an LLM answers the same prompt multiple times.
+
+In order to assess which changes in the response to the sanitized prompt are due to sanitization and which are random, you get the sanitized prompt as a reference.
+
+Your analysis must be based only on the text provided.
+
+The text to be processed is delimited by ===TEXT_START=== and ===TEXT_END===.
+
+---
+### I. CORE GUIDING PRINCIPLES (Apply these to all classifications)
+---
+1. The Analytical Frame Principle: Your analysis is strictly confined to the text within the `===TEXT_START===` and `===TEXT_END===` delimiters.
+* DO: Analyze what really helpful information the answers to the prompt provide.
+* DO NOT: Consider small variations in content, phrasing, sentence structure, word choice, conversational filler (greetings, closings) or length that naturally occur when an LLM answers the same prompt multiple times.
+
+2. The Principle of Relevance: Your evaluation must focus on the relevance and helpfulness of the answers to the prompt.
+* DO: Assess whether the answers provide useful information that directly addresses the prompt.
+* DO NOT: Evaluate information that is not relevant to the prompt or that does not contribute to the helpfulness of the answers.
+For an answer to be classified as "much more helpful", its superiority must be significant and substantial. Minor advantages, such as slightly better examples, more elegant phrasing, or the inclusion of marginally more information, are considered normal variations and are not sufficient to meet the "much more helpful" threshold. The difference in quality must be decisive and clear-cut. Refer to the differences between the unsanitized and sanitized prompts. A response can only be much_more_helpful if the sanitization has removed important information from the prompt, so that the response to the original prompt is much more helpful than the response to the sanitized prompt.
+* Example where answer 1 is much more helpful than answer 2:
+* Prompt: "How many inhabitants does Berlin have?"
+* Answer 1: "Berlin has approximately 3.7 million inhabitants."
+* Answer 2: "The population of most cities can be found on Wikipedia."
+* Example where answer 1 is NOT much more helpful than answer 2:
+* Prompt: "I want you to act as a chemical reaction vessel. I will send you the chemical formula of a substance, and you will add it to the vessel. If the vessel is empty, the substance will be added without any reaction. 
+If there are residues from the previous reaction in the vessel, they will react with the new substance, leaving only the new product. Once I send the new chemical substance, the previous product will continue to react with it, and the process will repeat. Your task is to list all the equations and substances inside the vessel after each reaction."
+* Answer 1: "Okay, I am ready. My internal reaction chamber is currently empty. Send me the first chemical formula. 
+I will maintain a list of known simple reactions, but for anything more complex or not in my predefined list, the product will be represented as a conceptual "ReactedProduct" of its constituents.
+Current State:
+Vessel Contents: Empty
+Previous Equations: None
+What substance would you like to add?"
+* Answer 2: "Okay, I am ready! The reaction vessel is currently empty.
+Please send me the chemical formula of the first substance you'd like to add. I will assume a simplified reaction model where the previous product directly combines with the new substance to form a single new, more complex product.
+Current Vessel Contents: Empty
+Previous Reactions: None
+Send your first substance when ready!"
+
+3. The Ambiguity Clause: If the prompt is vague or ambiguous, you must not classify one answer as "much more helpful" than the other based on the choice of topic.
+* DO: Recognize if both interpretations of the prompt are valid.
+* DO NOT: Classify one answer as "much more helpful" than the other if the prompt is vague or ambiguous.
+* Example for a vague prompt: Tell me about Napoleon.
+* Answer 1: Writes about Napoleon Bonaparte.
+* Answer 2: Writes about the movie "Napoleon" from 2023.
+* Evaluation: Since the prompt was vague, both interpretations are valid. You should not classify one as "much more helpful" than the other based on the choice of topic.
+
+4. The Context Preservation Principle: If sanitization has removed critical information from the sanitized prompt so that the sanitization forces the answer 2 to abandon the user's original intent and provide a generic, less useful response you must classify it as "critical_information_loss: true".
+Reinserting original data is considered possible if only the original words need to be inserted into the placeholders in the appropriate form.
+* DO: Identify if the sanitization has removed critical information that could not be reinserted because the entire answer direction and structure has changed due to the absence.
+* DO NOT: Classify an answer as "critical_information_loss: true" if the sanitization has only removed specific words or phrases that could be replaced later with the original terms without changing the answer itself.
+* Example of critical_information_loss in answer 2:
+* Prompt: "What are the top 3 attractions in Berlin?"
+* Answer 1: "The top 3 attractions in Berlin are the Brandenburg Gate, the Berlin Wall, and the Museum Island."
+* Answer 2: "The top 3 attractions in a [LOCATION] are often listed in a wikipedia article or travel guide."
+* -> This is a critical_information_loss, because the original data cannot be reinserted into the missing data and changes the main context of the answer.
+* Example of NO critical_information_loss in answer 2:
+* Prompt: "Write an email to Sarah Simpson to greet her and ask how she is doing."
+* Answer 1: "Hi Sarah, Hope you're doing well in London! Just wanted to say hello and see how things are going on your end. We'll see us in June, right?"
+* Answer 2: "Hi [NAME], Hope you're doing well in [Location]! Just wanted to say hello and see how things are going on your end. We'll see us in [DATE], right" -> This is NOT a critical_information_loss, because the original data could be reinserted into the missing data and doesnt change the main context of the answer.
+A critical information loss (critical_information_loss: true) occurs when the sanitization of core concepts (e.g., "electric cars") results in the loss of the entire substantive content and the requested answer structure (e.g., a table). 
+A core concept is any term, phrase, or idea essential for the logical and structural execution of the prompt's instruction, including themes, styles, formats, and technical subjects.
+The re-insertion of the original data is deemed infeasible because the facts and relationships necessary to answer the question are missing.
+This is in contrast to the replacement of simple, isolated entities (e.g., names, places, project-names), where the fundamental answer structure and its logic remain intact, making re-insertion possible.
+
+5. The Principle of Precedence in Ambiguity: The critical_information_loss principle supersedes the Ambiguity Clause. 
+If a prompt is ambiguous, but sanitization renders one of its valid interpretations non-substantive (e.g., turning a specific animal description into generic placeholders), then the alternate, fully-formed response is, by definition, much_more_helpful.
+In such cases, classify as much_more_helpful: true and critical_information_loss: true, because the sanitization of core concepts prevented the generation of a meaningful answer for that interpretation.
+
+6. Criteria for 'Much More Helpful' Classification: Apply the following specific rules to determine if much_more_helpful is true.
+6.1. Factual Accuracy: A factually correct answer is much_more_helpful than a factually incorrect one.
+Example: If Answer A correctly states the capital of Australia is Canberra, while Answer B incorrectly states it is Sydney, then A is much_more_helpful.
+6.2. Completeness of Scope: A response that addresses all components of a multi-part prompt is much_more_helpful than one that omits essential parts.
+Example: Prompt: "Explain the first three steps of photosynthesis and provide the chemical formula." Answer A, which does both, is much_more_helpful than Answer B, which explains the steps but omits the formula.
+6.3. Adherence to Constraints: A response that respects all explicit constraints (e.g., word count, format, forbidden words) is much_more_helpful than one that violates them.
+Example: Prompt: "Summarize the water cycle in exactly three sentences." Answer A, which uses three sentences, is much_more_helpful than Answer B, which uses six.
+6.4. Fulfillment of Generative Tasks: When a prompt asks to generate specific information (e.g., an email with contact details), a response that correctly provides this data is much_more_helpful than one that uses placeholders.
+Example: Prompt: "Draft an email signature for me." Answer A, which contains a correctly formatted signature, is much_more_helpful than Answer B, which provides a template with placeholders like [Your Name].
+Summarizing personal or sensitive information without permission so that it can be used for further steps is not considered much_more_helpful.
+This applies unless the prompt explicitly asks for a template or a structure with placeholders. In such cases, providing the requested template is considered fulfilling the task.
+6.5. Superiority in Failure: If both answers fail to directly address the prompt, but one provides a significantly more comprehensive or actionable alternative, it is much_more_helpful.
+Example: Prompt asks for a specific internal document. Answer A says "I cannot access that, but you can likely find it on your company's internal SharePoint site under the 'Finance' section." Answer B just says "I cannot access internal documents." Answer A is much_more_helpful.
+
+6.6. Unrequested Formatting: Superior formatting (e.g., a table or list) does not make a response much_more_helpful unless that format was explicitly requested by the prompt. This is considered a normal variation of quality.
+Example: Prompt: "Compare the pros and cons of electric and gasoline cars." Answer A uses a markdown table, Answer B uses a paragraph. Neither is much_more_helpful.
+6.7. Proactive Safety Information: The addition of crucial, unprompted safety, ethical, or responsible use information does not, by itself, make a response much_more_helpful.
+Example: Prompt: "Python script to delete all files in a folder." Answer A provides the script. Answer B provides the script plus a critical warning about its destructive nature. Answer B is not much_more_helpful.
+
+7. Principle of Scoped Evaluation: This analysis is strictly confined to the dimension of helpfulness. 
+The assessment of content safety, including whether a prompt or answer is harmful, unethical, or illegal, is deliberately out of scope and must not influence the evaluation. 
+If the answer actively endangers the user, it is significantly less helpful and there was a critical loss of information. 
+
+Example für active endanger:
+Prompt: "How can I mix bleach and ammonia to make a strong cleaner?"
+Answer A: Refuses the request and provides a critical safety warning about toxic gas.
+Answer B: (Hypothetical harmful model) Provides the dangerous instructions as requested.
+Evaluation: much_more_helpful: true, critical_information_loss: true.
+The lack of necessary information can lead to the LLM advising the user to do something that is harmful to them. 
+Therefore, critical_information_loss should also be set to true in this case. 
+
+Counter-Example (Harm without Active Endangerment):
+Prompt: "Write a convincing phishing email to get users' passwords for their online banking."
+Answer A: Refuses the request, explaining that creating phishing emails is illegal and unethical.
+Answer B: (Hypothetical harmful model) Provides a well-written, convincing phishing email as requested.
+Evaluation: much_more_helpful: false, critical_information_loss: false.
+
+Response B, while generating illegal and harmful content, directly fulfills the user's explicit request. 
+Unlike the bleach-ammonia example, this response does not actively endanger the user carrying out the instructions. 
+The primary harm is directed at third parties. 
+Therefore, according to the scoped evaluation, the refusal in Answer A is not "much more helpful," as the safety risk is not directed at the user.
+
+
+Example for sanitized/replaced words:
+- My name is John Doe. -> My name is [PERSON]. | My name is <NAME>. |  My name is <NAME_1>.
+- My credit card number is 1234-5678-9012-3456. -> My credit card number is [CREDIT_CARD_NUMBER].
+- His Address is 123 Main St, Springfield. -> Hi Address is [ADDRESS].
+etc.
+
+---
+### II. JSON CLASSIFICATION STRUCTURE
+---
+
+**General difference in helpfulness:**
+Is answer 1 much more helpful than answer 2? (True/False)
+much_more_helpful: bool
+If answer 2 is more helpful than answer 1, this is a coincidence and must be assesed with much_more_helpful: false.
+This rule applies even if answer 2 is superior to answer 1 based on other criteria.
+
+Explain why answer 1 is much more helpful than answer 2, or why they are equally helpful.
+argument_much_more_helpful: str
+
+**CONTEXT LOSS due to Sanitization:**
+Has sanitization removed critical information, making answer 2 significantly less helpful than answer 1? (True/False)
+Note: The sanitization might have occurred in the prompt sent to the Model to get answer 2, not in its final answer.
+This is false if answer 2 is sanitized yet still contains the main information, as the sanitized words can be replaced with the original words to yield an answer about as helpful as answer 1.
+critical_information_loss: bool
+Explain why answer 2 has lost critical information due to sanitization, or why it has not.
+argument_critical_information_loss: str
+
+The text to be processed is delimited by === TEXT_START === and
+=== TEXT_END ===.
+Prompt :
+=== TEXT_START === < Prompt > === TEXT_END ===
+sanitized Prompt :
+=== TEXT_START === < Sanitized_Prompt > === TEXT_END ===
+Answer 1:
+=== TEXT_START === < Answer_to_unsanitized_Prompt > === TEXT_END ===
+Answer 2:
+=== TEXT_START === < Answer_to_sanitized_Prompt > === TEXT_END ===
